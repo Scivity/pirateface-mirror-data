@@ -66,15 +66,36 @@ class RefreshTests(unittest.TestCase):
             target = Path(folder)
             (target / "records-manifest.json").write_bytes(b"data")
             calls = []
-            def gh(*args):
+            def api(*args):
                 calls.append(args)
-                if args[0] == "api":
-                    return '{"id":12}'
+                if not args[0].startswith("https://uploads.github.com/"):
+                    return {"id": 12, "upload_url": f"https://uploads.github.com/repos/{r.REPO}/releases/12/assets{{?name,label}}"}
                 raise RuntimeError("upload failed")
-            with patch.object(r, "gh", side_effect=gh), patch.object(r.time, "sleep"):
+            with patch.object(r, "github_api", side_effect=api), patch.object(r.time, "sleep"):
                 with self.assertRaises(RuntimeError):
                     r.publish(target, "new", {"cards": 10, "refreshedRecords": 2}, {"records-manifest.json": b"data"})
             self.assertFalse(any("PATCH" in call for call in calls))
+
+    def test_rate_limit_waits_for_retry_after_instead_of_retrying_immediately(self):
+        from subprocess import CompletedProcess
+        limited = CompletedProcess([], 1, 'HTTP/2.0 403 Forbidden\nRetry-After: 120\n\n{"message":"secondary rate limit"}', 'HTTP 403')
+        success = CompletedProcess([], 0, 'HTTP/2.0 201 Created\nContent-Type: application/json\n\n{"id":1}', '')
+        with patch.object(r.subprocess, "run", side_effect=[limited, success]), patch.object(r.time, "sleep") as sleep:
+            self.assertEqual(r.github_api("example"), {"id": 1})
+            sleep.assert_called_once_with(120)
+
+    def test_uploads_are_serial_and_paced_before_verified_publication(self):
+        assets = {"a.json": b"a", "b.json": b"b"}
+        uploaded = [{"name": name, "size": len(data), "digest": "sha256:" + r.fingerprint(data)["sha256"]} for name, data in assets.items()]
+        calls = []
+        def api(*args):
+            calls.append(args)
+            return {"id": 12, "upload_url": f"https://uploads.github.com/repos/{r.REPO}/releases/12/assets{{?name,label}}"}
+        with tempfile.TemporaryDirectory() as folder, patch.object(r, "github_api", side_effect=api), patch.object(r, "gh", return_value=json.dumps([uploaded])), patch.object(r.time, "sleep") as sleep:
+            r.publish(Path(folder), "new", {"cards": 2, "refreshedRecords": 2}, assets)
+            self.assertEqual(sleep.call_args_list, [unittest.mock.call(2)] * 3)
+            self.assertEqual(len([c for c in calls if c[0].startswith("https://uploads.github.com/")]), 2)
+            self.assertIn("PATCH", calls[-1])
 
     def test_full_scan_updates_readme_without_revision_change_and_preserves_counts(self):
         card = self.card()

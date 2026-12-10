@@ -44,6 +44,30 @@ def gh(*args):
     return r.stdout
 
 
+def github_api(*args):
+    """Respect GitHub Retry-After/reset headers, including secondary limits."""
+    for attempt in range(6):
+        result = subprocess.run(["gh", "api", "--include", *args], capture_output=True, text=True)
+        header, _, body = result.stdout.replace("\r\n", "\n").partition("\n\n")
+        if not result.returncode:
+            return json.loads(body) if body.strip() else {}
+        headers = {line.partition(":")[0].lower(): line.partition(":")[2].strip()
+                   for line in header.splitlines()[1:] if ":" in line}
+        error = body + result.stderr
+        limited = ("rate limit" in error.lower() or "retry-after" in headers
+                   or headers.get("x-ratelimit-remaining") == "0")
+        if not limited or attempt == 5:
+            raise RuntimeError(result.stderr.strip() or "GitHub API request failed")
+        delay = 60 * (2 ** attempt)
+        if headers.get("retry-after", "").isdigit():
+            delay = max(delay, int(headers["retry-after"]))
+        if headers.get("x-ratelimit-remaining") == "0":
+            delay = max(delay, int(headers.get("x-ratelimit-reset", "0")) - int(time.time()) + 2)
+        print(f"GitHub requested a pause; waiting {delay}s before retrying", flush=True)
+        time.sleep(delay)
+    raise RuntimeError("GitHub retry budget exhausted")
+
+
 def get(url):
     # Bounded retries/timeouts; 401/403 do not trigger alternate credentials.
     r = subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
@@ -269,28 +293,27 @@ def publish(folder, tag, status, assets):
                     "No weights or private account data. Unchanged assets remain in their original releases."}
     request = folder / "release.json"
     request.write_bytes(encode(body))
-    release = json.loads(gh("api", f"repos/{REPO}/releases", "--method", "POST", "--input", str(request)))
+    release = github_api(f"repos/{REPO}/releases", "--method", "POST", "--input", str(request))
     try:
-        paths = [str(folder / name) for name in assets]
-        for start in range(0, len(paths), 20):
-            for attempt in range(4):
-                try:
-                    gh("release", "upload", tag, *paths[start:start + 20], "--repo", REPO)
-                    break
-                except RuntimeError:
-                    # A just-created draft may briefly be absent from listings.
-                    # Do not overwrite any uploaded asset when retrying.
-                    if attempt == 3:
-                        raise
-                    time.sleep(3)
-            print(f"uploaded {min(start + 20, len(paths))}/{len(paths)} assets", flush=True)
+        upload = release["upload_url"].split("{", 1)[0]
+        if not upload.startswith(f"https://uploads.github.com/repos/{REPO}/releases/"):
+            raise ValueError("Unexpected GitHub release upload destination")
+        for number, name in enumerate(assets, 1):
+            # Mutative requests are serial, spaced by at least two seconds.
+            # This also avoids partially uploaded concurrent batches on retry.
+            time.sleep(2)
+            github_api(upload + "?" + urllib.parse.urlencode({"name": name}), "--method", "POST",
+                       "--header", "Content-Type: application/octet-stream", "--input", str(folder / name))
+            if number % 20 == 0 or number == len(assets):
+                print(f"uploaded {number}/{len(assets)} assets", flush=True)
         pages = json.loads(gh("api", "--paginate", "--slurp", f"repos/{REPO}/releases/{release['id']}/assets?per_page=100"))
         uploaded = {row["name"]: row for page in pages for row in page}
         if set(uploaded) != set(assets) or any(uploaded[name].get("digest") != "sha256:" + fingerprint(data)["sha256"]
             or uploaded[name]["size"] != len(data) for name, data in assets.items()):
             raise ValueError("Uploaded archive fingerprint mismatch")
         request.write_bytes(encode({"draft": False, "make_latest": "true"}))
-        gh("api", f"repos/{REPO}/releases/{release['id']}", "--method", "PATCH", "--input", str(request))
+        time.sleep(2)
+        github_api(f"repos/{REPO}/releases/{release['id']}", "--method", "PATCH", "--input", str(request))
         print(f"Published {ASSETS}{tag}", flush=True)
     except Exception:
         # Keep the draft for diagnosis. It never becomes releases/latest.
