@@ -1,11 +1,14 @@
 """Checks for the Cloudflare publisher: signing, sharding and D1 diffs."""
 
 import gzip
+from contextlib import closing
 import hashlib
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -166,6 +169,38 @@ class StatementTest(unittest.TestCase):
             generation.manifest["shards"] = {}
             with self.assertRaises(SystemExit):
                 publisher.write_shards(generation, root, root)
+
+
+class BootstrapTest(unittest.TestCase):
+    def test_first_api_publication_initializes_an_empty_database(self):
+        with tempfile.TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as database:
+            root = Path(temp)
+            fixture(root, [{"id": "a/model", "author": "a", "name": "model", "downloads": 1}])
+            database.row_factory = sqlite3.Row
+
+            def query(args, sql, params=None):
+                if params is not None:
+                    rows = database.execute(sql, params).fetchall()
+                    return {"results": [dict(row) for row in rows]}
+                database.executescript(sql)
+                return {"results": []}
+
+            with patch.object(publisher, "d1_query", side_effect=query), patch.object(publisher, "r2_put"):
+                publisher.main(["--data", str(root), "--tag", "bootstrap", "--account-id", "account",
+                                "--d1-id", "database", "--api-token", "token", "--r2-key", "key",
+                                "--r2-secret", "secret", "--schema", str(Path(publisher.__file__).with_name("d1_schema.sql"))])
+            self.assertEqual(database.execute("SELECT id FROM cards").fetchone()[0], "a/model")
+            self.assertEqual(json.loads(database.execute("SELECT value FROM meta WHERE key='active_generation'").fetchone()[0]), "bootstrap")
+
+    def test_sql_export_bootstraps_an_empty_database(self):
+        with tempfile.TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as database:
+            root = Path(temp)
+            fixture(root, [{"id": "a/model", "author": "a", "name": "model", "downloads": 1}])
+            output = root / "seed.sql"
+            publisher.main(["--data", str(root), "--tag", "bootstrap", "--sql-out", str(output)])
+            database.executescript(output.read_text())
+            self.assertEqual(database.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 1)
+            self.assertEqual(json.loads(database.execute("SELECT value FROM meta WHERE key='active_generation'").fetchone()[0]), "bootstrap")
 
 
 if __name__ == "__main__":

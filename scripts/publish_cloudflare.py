@@ -16,7 +16,7 @@ The active generation is switched last, so a failed upload leaves the previous
 one serving. Nothing partial becomes visible.
 
 Modes:
-  --local  write a SQL file for `wrangler d1 execute` and skip the network
+  --sql-out  write schema + data for `wrangler d1 execute` and skip the network
   --dry-run  report what would change, write nothing
 """
 from __future__ import annotations
@@ -408,7 +408,8 @@ def d1_query(args, sql: str, params: list | None = None):
 
 def d1_batch(args, statements: list[str], chunk: int = 80) -> None:
     for start in range(0, len(statements), chunk):
-        d1_query(args, " ".join(statements[start:start + chunk]))
+        d1_query(args, "\n".join(statement.rstrip().rstrip(";") + ";"
+                                 for statement in statements[start:start + chunk]))
         log(f"  D1 {min(start + chunk, len(statements))}/{len(statements)} statements")
 
 
@@ -556,6 +557,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--download-base", default=None)
     parser.add_argument("--sql-out", default=None, help="write D1 statements here instead of calling the API")
+    parser.add_argument("--schema", default=str(Path(__file__).with_name("d1_schema.sql")),
+                        help="idempotent D1 schema to apply before reading or writing cards")
     parser.add_argument("--stage", default=None, help="keep generated shards in this directory")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--account-id", default=os.environ.get("CLOUDFLARE_ACCOUNT_ID"))
@@ -566,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bucket", default="scivity-models")
     args = parser.parse_args(argv)
 
+    schema = Path(args.schema).read_text()
     root = Path(args.data)
     download_base = args.download_base or f"https://data.scivity.org/gen/{args.tag}"
     generation = Generation(root, args.tag, download_base)
@@ -588,6 +592,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if not (args.account_id and args.d1_id and args.api_token and args.r2_key and args.r2_secret):
             raise SystemExit("Cloudflare credentials are required unless --sql-out is used")
+        log("initializing D1 schema")
+        d1_query(args, schema)
         log("uploading shards to R2")
         for index, prefix in enumerate(sorted(shards), start=1):
             r2_put(
@@ -630,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.sql_out:
         out = Path(args.sql_out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("\n".join(statement + ";" for statement in statements))
+        out.write_text(schema.rstrip() + "\n\n" + "\n".join(statement + ";" for statement in statements))
         log(f"wrote {len(statements)} statements to {out}")
         return 0
 

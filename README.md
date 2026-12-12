@@ -66,13 +66,18 @@ Cloudflare, which serves <https://scivity.org/models>:
   the previous generation serving.
 
 GitHub Releases stay the archive of record and the source for every restore.
-The edge copy can always be rebuilt from any manifest:
+To retry only the edge copy, run **Publish preserved catalogue to Cloudflare**
+in Actions and supply an existing published release tag. This downloads that
+generation, initializes the D1 schema and copies it to R2/D1 without collecting
+upstream records or creating another GitHub release.
+
+The edge copy can also be rebuilt from a locally assembled catalogue:
 
 ```sh
 python3 scripts/publish_cloudflare.py --data <catalogue dir> --tag <tag>
 ```
 
-Secrets used by the workflow: `CLOUDFLARE_API_TOKEN` (D1 edit + R2 edit for this
+Secrets used by the workflow: `CLOUDFLARE_API_TOKEN` (D1 edit + Workers Scripts edit for this
 account), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_ID`, `R2_ACCESS_KEY_ID`,
 `R2_SECRET_ACCESS_KEY` (an R2 API token limited to this bucket). Without them the
 step is skipped and only GitHub Releases are updated.
