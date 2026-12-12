@@ -49,3 +49,30 @@ scripts -p 'test_*.py'` to check preservation and failure behaviour.
 Independent snapshots of public Pirate Face model records. README text and model metadata retain their original authorship and model-specific licences. No accounts, private review notes, inference service or model weights are included.
 
 Download a release's records-manifest.json, catalogue, magnet index and record shards to keep another copy. The manifest pins every shard by SHA-256 and byte length. Release tags are immutable snapshot identifiers, not a live view of source or peer availability. The upstream magnet index's MIT notice is included in every release.
+
+## Cloudflare edge copy
+
+When `CLOUDFLARE_API_TOKEN` is configured, a verified refresh is also copied to
+Cloudflare, which serves <https://scivity.org/models>:
+
+- **R2 bucket `scivity-models`** holds one immutable directory per release,
+  `gen/<tag>/`. Record shards are regrouped from 256 source shards into 4096
+  small shards keyed by the first three hex digits of `sha256(model id)`, so a
+  model page reads about 120 KB instead of the whole 8 MB shard.
+- **D1 database `scivity-models`** holds the searchable card index, the shard
+  fingerprints and a pointer to the active generation. Filters and pagination
+  are SQL, not a full-catalogue scan in memory.
+- The active generation is switched **last**. A failed upload or query leaves
+  the previous generation serving.
+
+GitHub Releases stay the archive of record and the source for every restore.
+The edge copy can always be rebuilt from any manifest:
+
+```sh
+python3 scripts/publish_cloudflare.py --data <catalogue dir> --tag <tag>
+```
+
+Secrets used by the workflow: `CLOUDFLARE_API_TOKEN` (D1 edit + R2 edit for this
+account), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_ID`, `R2_ACCESS_KEY_ID`,
+`R2_SECRET_ACCESS_KEY` (an R2 API token limited to this bucket). Without them the
+step is skipped and only GitHub Releases are updated.

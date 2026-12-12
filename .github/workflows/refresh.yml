@@ -31,6 +31,14 @@ jobs:
       - name: Capture and publish only a verified complete snapshot
         env:
           FULL_SCAN: ${{ inputs.full || github.event.schedule == '17 0 * * *' }}
+          # Optional edge copy for scivity.org on Cloudflare Workers. When the
+          # token is absent the step is skipped and GitHub Releases stay the
+          # only copy, exactly as before.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_ID: ${{ secrets.CLOUDFLARE_D1_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           if [ "$FULL_SCAN" = "true" ]; then
             python3 scripts/refresh.py --full

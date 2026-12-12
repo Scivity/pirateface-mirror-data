@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.parse
@@ -321,6 +322,25 @@ def publish(folder, tag, status, assets):
         raise
 
 
+def publish_edge(folder, tag):
+    """Copy the verified generation to Cloudflare R2 + D1 for serving.
+
+    GitHub Releases remain the archive of record; the edge copy is what makes
+    an individual model page cost one small shard instead of the whole catalogue.
+    """
+    if not os.environ.get("CLOUDFLARE_API_TOKEN"):
+        print("Cloudflare publication is not configured; skipping the edge copy.", flush=True)
+        return
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import publish_cloudflare
+    publish_cloudflare.main([
+        "--data", str(folder),
+        "--tag", tag,
+        "--download-base", f"https://data.scivity.org/gen/{tag}",
+        "--schema", str(Path(__file__).resolve().parent / "d1_schema.sql"),
+    ])
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true", help="Re-read every live original README/file record")
@@ -335,4 +355,5 @@ if __name__ == "__main__":
         manifest, status, assets = prepare(previous, folder, tag, args.full)
         if not args.dry_run:
             publish(folder, tag, status, assets)
+            publish_edge(folder, tag)
         print(json.dumps(status), flush=True)
