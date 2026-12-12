@@ -571,7 +571,7 @@ def main(argv: list[str] | None = None) -> int:
 
     schema = Path(args.schema).read_text()
     root = Path(args.data)
-    download_base = args.download_base or f"https://data.scivity.org/gen/{args.tag}"
+    download_base = args.download_base or f"https://github.com/Scivity/pirateface-mirror-data/releases/download/{args.tag}"
     generation = Generation(root, args.tag, download_base)
     log(f"catalogue {len(generation.catalog)} cards, captured {generation.status['capturedAt']}")
 

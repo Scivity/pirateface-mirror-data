@@ -50,4 +50,4 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: |
           python3 scripts/publish_cloudflare.py --data stage --tag "$GENERATION_TAG" \
-            --download-base "https://data.scivity.org/gen/$GENERATION_TAG" --schema scripts/d1_schema.sql
+            --download-base "https://github.com/$GITHUB_REPOSITORY/releases/download/$GENERATION_TAG" --schema scripts/d1_schema.sql

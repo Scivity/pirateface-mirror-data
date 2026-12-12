@@ -336,7 +336,7 @@ def publish_edge(folder, tag):
     publish_cloudflare.main([
         "--data", str(folder),
         "--tag", tag,
-        "--download-base", f"https://data.scivity.org/gen/{tag}",
+        "--download-base", f"{ASSETS}{tag}",
         "--schema", str(Path(__file__).resolve().parent / "d1_schema.sql"),
     ])
 

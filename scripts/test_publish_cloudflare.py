@@ -201,6 +201,8 @@ class BootstrapTest(unittest.TestCase):
             database.executescript(output.read_text())
             self.assertEqual(database.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 1)
             self.assertEqual(json.loads(database.execute("SELECT value FROM meta WHERE key='active_generation'").fetchone()[0]), "bootstrap")
+            self.assertEqual(json.loads(database.execute("SELECT value FROM meta WHERE key='download_base'").fetchone()[0]),
+                             "https://github.com/Scivity/pirateface-mirror-data/releases/download/bootstrap")
 
 
 if __name__ == "__main__":
