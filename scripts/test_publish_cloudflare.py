@@ -172,6 +172,24 @@ class StatementTest(unittest.TestCase):
 
 
 class BootstrapTest(unittest.TestCase):
+    def test_failed_r2_upload_never_writes_cards_or_activates_a_generation(self):
+        with tempfile.TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as database:
+            root = Path(temp)
+            fixture(root, [{"id": "a/model", "author": "a", "name": "model", "downloads": 1}])
+
+            def query(args, sql, params=None):
+                database.executescript(sql)
+                return {"results": []}
+
+            with patch.object(publisher, "d1_query", side_effect=query), \
+                 patch.object(publisher, "r2_put", side_effect=RuntimeError("upload failed")):
+                with self.assertRaisesRegex(RuntimeError, "upload failed"):
+                    publisher.main(["--data", str(root), "--tag", "bootstrap", "--account-id", "account",
+                                    "--d1-id", "database", "--api-token", "token", "--r2-key", "key",
+                                    "--r2-secret", "secret"])
+            self.assertEqual(database.execute("SELECT COUNT(*) FROM cards").fetchone()[0], 0)
+            self.assertIsNone(database.execute("SELECT value FROM meta WHERE key='active_generation'").fetchone())
+
     def test_first_api_publication_initializes_an_empty_database(self):
         with tempfile.TemporaryDirectory() as temp, closing(sqlite3.connect(":memory:")) as database:
             root = Path(temp)

@@ -22,6 +22,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import gzip
 import hashlib
 import json
@@ -595,15 +596,25 @@ def main(argv: list[str] | None = None) -> int:
         log("initializing D1 schema")
         d1_query(args, schema)
         log("uploading shards to R2")
-        for index, prefix in enumerate(sorted(shards), start=1):
+        def upload_shard(prefix):
             r2_put(
                 args,
                 f"gen/{args.tag}/records/{prefix}.json.gz",
                 (stage / (prefix + ".json.gz")).read_bytes(),
                 "application/gzip",
             )
-            if index % 512 == 0:
-                log(f"  R2 {index}/{len(shards)}")
+
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            uploads = [pool.submit(upload_shard, prefix) for prefix in sorted(shards)]
+            try:
+                for index, upload in enumerate(as_completed(uploads), start=1):
+                    upload.result()
+                    if index % 512 == 0:
+                        log(f"  R2 {index}/{len(shards)}")
+            except BaseException:
+                for upload in uploads:
+                    upload.cancel()
+                raise
         for name in (
             "catalog.json.gz",
             "magnets.json.gz",
