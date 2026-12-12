@@ -406,7 +406,7 @@ def d1_query(args, sql: str, params: list | None = None):
     raise RuntimeError("D1 query retries exhausted")
 
 
-def d1_batch(args, statements: list[str], chunk: int = 40) -> None:
+def d1_batch(args, statements: list[str], chunk: int = 80) -> None:
     for start in range(0, len(statements), chunk):
         d1_query(args, " ".join(statements[start:start + chunk]))
         log(f"  D1 {min(start + chunk, len(statements))}/{len(statements)} statements")
