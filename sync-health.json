@@ -1,6 +1,6 @@
 {
-  "attemptedAt": "2026-12-27T05:54:41.050860+00:00",
+  "attemptedAt": "2026-12-27T13:15:40.634475+00:00",
   "result": "failure",
-  "run": "https://github.com/Scivity/pirateface-mirror-data/actions/runs/52064762185",
+  "run": "https://github.com/Scivity/pirateface-mirror-data/actions/runs/52113672459",
   "policy": "Only verified complete releases become current; previous snapshots are retained."
 }
